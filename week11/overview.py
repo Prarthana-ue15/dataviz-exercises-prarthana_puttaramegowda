@@ -50,7 +50,7 @@ c4.metric('Orders', f"{now['orders']:,}", f"{growth['orders']:+.1%} vs {latest -
 
 # Tabs: SIDEWAYS views. 
 
-tab_time, tab_who = st.tabs(['Over time', 'Who'])
+tab_time, tab_where, tab_who = st.tabs(['Over time', 'Where', 'Who'])
 
 with tab_time:
     by_month = (df.assign(month=df['order_date'].dt.month)
@@ -81,6 +81,67 @@ with tab_time:
     fig.add_annotation(x=12, y=dec.drop(latest).max(), text='Earlier years', showarrow=False,
                        xanchor='left', xshift=8, font={'color': 'slategrey'})
     st.plotly_chart(fig, width='stretch')
+
+with tab_where:
+    state_profit = (this_year.groupby(['state', 'state_code'], as_index=False)[['sales', 'profit']]
+                    .sum()
+                    .assign(margin=lambda d: d['profit'] / d['sales']))
+
+    region_profit = (this_year.groupby('region', as_index=False)[['sales', 'profit']]
+                     .sum()
+                     .assign(margin=lambda d: d['profit'] / d['sales'])
+                     .sort_values('margin'))
+
+    limit = max(abs(region_profit['margin'].min()),
+                abs(region_profit['margin'].max()), 0.01)
+
+    left, right = st.columns([2, 1])
+
+    with left:
+        fig = px.choropleth(
+            state_profit,
+            locations='state_code',
+            locationmode='USA-states',
+            color='margin',
+            scope='usa',
+            color_continuous_scale=['#E07B39', 'white', '#2E75B6'],
+            color_continuous_midpoint=0,
+            range_color=(-limit, limit),
+            hover_name='state',
+            hover_data={'margin': ':.1%', 'sales': ':$,.0f', 'profit': ':$,.0f',
+                        'state_code': False},
+            title=f'Profit margin by state, {latest}',
+            template='plotly_white',
+        )
+        fig.update_layout(height=500, title_x=0,
+                          margin={'l': 0, 'r': 0, 't': 60, 'b': 0},
+                          coloraxis_colorbar={'tickformat': '.0%', 'thickness': 12,
+                                              'title': None})
+        st.plotly_chart(fig, width='stretch')
+
+    with right:
+        region_profit['result'] = region_profit['margin'].ge(0).map(
+            {True: 'Profit', False: 'Loss'})
+        fig = px.bar(
+            region_profit,
+            x='margin',
+            y='region',
+            orientation='h',
+            color='result',
+            color_discrete_map={'Profit': '#2E75B6', 'Loss': '#E07B39'},
+            hover_data={'sales': ':$,.0f', 'profit': ':$,.0f', 'margin': ':.1%'},
+            labels={'margin': 'Profit margin', 'region': ''},
+            title=f'Profit margin by region, {latest}',
+            template='plotly_white',
+            height=500,
+        )
+        fig.update_traces(marker_line_width=0)
+        fig.update_layout(showlegend=False, title_x=0, bargap=0.25,
+                          margin={'l': 10, 'r': 10, 't': 60, 'b': 10})
+        fig.update_xaxes(title=None, tickformat='.0%', zeroline=True,
+                         zerolinecolor='slategrey')
+        fig.update_yaxes(showgrid=False)
+        st.plotly_chart(fig, width='stretch')
 
 with tab_who:
     seg = (df[df['order_year'] >= latest - 1]
